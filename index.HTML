@@ -1,0 +1,354 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>Celestial Shift</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700&display=swap');
+        body {
+            margin: 0;
+            overflow: hidden;
+            background-color: #000;
+            font-family: 'Orbitron', sans-serif;
+            color: white;
+            touch-action: none;
+        }
+        canvas {
+            display: block;
+        }
+        #ui-container {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            pointer-events: none;
+        }
+        .ui-element {
+            pointer-events: all;
+            text-shadow: 0 0 10px #fff, 0 0 20px #ff00ff, 0 0 30px #00ffff;
+            animation: pulse 2s infinite;
+        }
+        #start-screen, #game-over-screen {
+            background-color: rgba(0, 0, 0, 0.5);
+            padding: 2rem;
+            border-radius: 1rem;
+            text-align: center;
+            backdrop-filter: blur(5px);
+        }
+        #start-button, #restart-button {
+            margin-top: 1.5rem;
+            padding: 0.75rem 1.5rem;
+            border: 2px solid white;
+            border-radius: 0.5rem;
+            background: linear-gradient(45deg, #ff00ff, #00ffff);
+            color: white;
+            font-size: 1.25rem;
+            cursor: pointer;
+            transition: transform 0.2s, box-shadow 0.2s;
+        }
+        #start-button:hover, #restart-button:hover {
+            transform: scale(1.1);
+            box-shadow: 0 0 15px #ff00ff, 0 0 25px #00ffff;
+        }
+        #score {
+            position: absolute;
+            top: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            font-size: 2.5rem;
+            opacity: 0;
+            transition: opacity 0.5s;
+        }
+        @keyframes pulse {
+            0% { text-shadow: 0 0 10px #fff, 0 0 20px #ff00ff, 0 0 30px #00ffff; }
+            50% { text-shadow: 0 0 15px #fff, 0 0 30px #ff00ff, 0 0 40px #00ffff; }
+            100% { text-shadow: 0 0 10px #fff, 0 0 20px #ff00ff, 0 0 30px #00ffff; }
+        }
+    </style>
+</head>
+<body>
+    <canvas id="gameCanvas"></canvas>
+    <div id="ui-container">
+        <div id="start-screen" class="ui-element">
+            <h1 class="text-5xl font-bold">Celestial Shift</h1>
+            <p class="mt-4 text-lg">Drag or use arrow keys to survive the trip.</p>
+            <button id="start-button">BEGIN</button>
+        </div>
+
+        <div id="score" class="ui-element">0</div>
+
+        <div id="game-over-screen" class="ui-element" style="display: none;">
+            <h2 class="text-4xl font-bold">WEED FAILED</h2>
+            <p class="mt-2 text-xl">Final Score: <span id="final-score">0</span></p>
+            <button id="restart-button">RETRY</button>
+        </div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+
+        const startScreen = document.getElementById('start-screen');
+        const gameOverScreen = document.getElementById('game-over-screen');
+        const startButton = document.getElementById('start-button');
+        const restartButton = document.getElementById('restart-button');
+        const scoreDisplay = document.getElementById('score');
+        const finalScoreDisplay = document.getElementById('final-score');
+
+        let width, height;
+        let player, obstacles, particles;
+        let hue, time, score, gameSpeed, gameState;
+
+        function setup() {
+            width = canvas.width = window.innerWidth;
+            height = canvas.height = window.innerHeight;
+            
+            player = {
+                x: width / 2,
+                y: height * 0.8,
+                size: Math.min(width, height) * 0.025,
+                targetX: width / 2,
+                trail: []
+            };
+            
+            obstacles = [];
+            particles = [];
+            hue = 0;
+            time = 0;
+            score = 0;
+            gameSpeed = 1;
+        }
+
+        function resetGame() {
+            setup();
+            gameState = 'playing';
+            scoreDisplay.style.opacity = '1';
+            gameOverScreen.style.display = 'none';
+            animate();
+        }
+        
+        function gameOver() {
+            gameState = 'gameOver';
+            scoreDisplay.style.opacity = '0';
+            finalScoreDisplay.textContent = score;
+            gameOverScreen.style.display = 'flex';
+
+            for (let i = 0; i < 50; i++) {
+                const angle = Math.random() * Math.PI * 2;
+                const speed = Math.random() * 5 + 2;
+                particles.push({
+                    x: player.x,
+                    y: player.y,
+                    size: Math.random() * 5 + 2,
+                    speedX: Math.cos(angle) * speed,
+                    speedY: Math.sin(angle) * speed,
+                    color: hue + Math.random() * 60 - 30,
+                    life: 1
+                });
+            }
+        }
+
+        function spawnObstacle() {
+            const size = Math.random() * 40 + 20;
+            const x = Math.random() * (width - size) + size / 2;
+            const speed = Math.random() * 2 + 1;
+            obstacles.push({
+                x: x,
+                y: -size,
+                size: size,
+                speed: speed,
+                angle: 0
+            });
+        }
+
+        function update() {
+            if (gameState !== 'playing') return;
+
+            time++;
+            hue = (hue + 0.5) % 360;
+            gameSpeed += 0.0005;
+            score++;
+            scoreDisplay.textContent = score;
+
+            player.x += (player.targetX - player.x) * 0.1;
+            player.trail.push({x: player.x, y: player.y, size: player.size});
+            if (player.trail.length > 20) {
+                player.trail.shift();
+            }
+
+            if (time % 50 === 0) {
+                spawnObstacle();
+            }
+            
+            for (let i = obstacles.length - 1; i >= 0; i--) {
+                const obs = obstacles[i];
+                obs.y += obs.speed * gameSpeed;
+                obs.angle += 0.02 * gameSpeed;
+
+                const dist = Math.hypot(player.x - obs.x, player.y - obs.y);
+                if (dist < player.size + obs.size / 2) {
+                    gameOver();
+                    return;
+                }
+
+                if (obs.y > height + obs.size) {
+                    obstacles.splice(i, 1);
+                }
+            }
+            
+            for (let i = particles.length - 1; i >= 0; i--) {
+                const p = particles[i];
+                p.x += p.speedX;
+                p.y += p.speedY;
+                p.life -= 0.02;
+                if (p.size > 0.1) p.size -= 0.1;
+                if (p.life <= 0) {
+                    particles.splice(i, 1);
+                }
+            }
+        }
+
+        function draw() {
+            ctx.fillStyle = 'rgba(0, 0, 0, 0.1)';
+            ctx.fillRect(0, 0, width, height);
+            
+            const centerX = width / 2;
+            const centerY = height / 2;
+            const maxRadius = Math.max(width, height);
+            
+            for (let i = 20; i > 0; i--) {
+                ctx.beginPath();
+                const radius = (maxRadius / 20) * i;
+                const offset = Math.sin((time + i * 5) * 0.02) * 20;
+                ctx.arc(centerX + offset, centerY, radius, 0, Math.PI * 2);
+                ctx.strokeStyle = `hsl(${(hue + i * 10) % 360}, 100%, 50%)`;
+                ctx.lineWidth = 2;
+                ctx.stroke();
+            }
+            
+            particles.forEach(p => {
+                ctx.beginPath();
+                ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+                ctx.fillStyle = `hsla(${p.color}, 100%, 70%, ${p.life})`;
+                ctx.fill();
+            });
+            
+            if (gameState === 'playing') {
+                player.trail.forEach((p, i) => {
+                    const alpha = i / player.trail.length;
+                    ctx.beginPath();
+                    ctx.arc(p.x, p.y, p.size * (i / player.trail.length), 0, Math.PI * 2);
+                    ctx.fillStyle = `hsla(${hue + i * 2}, 100%, 70%, ${alpha * 0.5})`;
+                    ctx.fill();
+                });
+
+                ctx.beginPath();
+                ctx.arc(player.x, player.y, player.size, 0, Math.PI * 2);
+                ctx.fillStyle = `hsl(${hue}, 100%, 70%)`;
+                ctx.shadowColor = `hsl(${hue}, 100%, 50%)`;
+                ctx.shadowBlur = 20;
+                ctx.fill();
+                ctx.shadowBlur = 0;
+            }
+            
+            obstacles.forEach(obs => {
+                ctx.save();
+                ctx.translate(obs.x, obs.y);
+                ctx.rotate(obs.angle);
+                ctx.strokeStyle = `hsl(${hue + 90}, 100%, 60%)`;
+                ctx.lineWidth = 4;
+                ctx.shadowColor = `hsl(${hue + 90}, 100%, 50%)`;
+                ctx.shadowBlur = 15;
+                ctx.strokeRect(-obs.size / 2, -obs.size / 2, obs.size, obs.size);
+                ctx.shadowBlur = 0;
+                ctx.restore();
+            });
+        }
+
+        function animate() {
+            if (gameState === 'gameOver' && particles.length === 0) return;
+            
+            ctx.clearRect(0, 0, width, height);
+            update();
+            draw();
+            requestAnimationFrame(animate);
+        }
+
+        function handleMove(e) {
+            let clientX = e.clientX;
+            if (e.touches) {
+                clientX = e.touches[0].clientX;
+            }
+            if (player) {
+                player.targetX = clientX;
+            }
+        }
+
+        function handleResize() {
+            setup();
+            if (gameState === 'gameOver') {
+                gameOverScreen.style.display = 'flex';
+            } else if (gameState !== 'playing') {
+                startScreen.style.display = 'flex';
+            }
+        }
+        
+        function handleKeyDown(e) {
+            const moveSpeed = width * 0.05;
+            if (player) {
+                if (e.key === 'ArrowLeft' || e.key === 'a') {
+                    player.targetX = Math.max(0, player.targetX - moveSpeed);
+                } else if (e.key === 'ArrowRight' || e.key === 'd') {
+                    player.targetX = Math.min(width, player.targetX + moveSpeed);
+                }
+            }
+        }
+
+        window.addEventListener('resize', handleResize);
+        window.addEventListener('mousemove', handleMove);
+        window.addEventListener('touchmove', handleMove, { passive: false });
+        window.addEventListener('keydown', handleKeyDown);
+
+        startButton.addEventListener('click', () => {
+            startScreen.style.display = 'none';
+            resetGame();
+        });
+
+        restartButton.addEventListener('click', () => {
+            resetGame();
+        });
+        
+        gameState = 'start';
+        setup();
+        
+        function startScreenAnimation() {
+            if (gameState !== 'start') return;
+            ctx.clearRect(0, 0, width, height);
+            time++;
+            hue = (hue + 0.5) % 360;
+            const centerX = width / 2;
+            const centerY = height / 2;
+            const maxRadius = Math.max(width, height);
+            for (let i = 20; i > 0; i--) {
+                ctx.beginPath();
+                const radius = (maxRadius / 20) * i;
+                const offset = Math.sin((time + i * 5) * 0.02) * 20;
+                ctx.arc(centerX + offset, centerY, radius, 0, Math.PI * 2);
+                ctx.strokeStyle = `hsl(${(hue + i * 10) % 360}, 100%, 50%)`;
+                ctx.lineWidth = 2;
+                ctx.stroke();
+            }
+            requestAnimationFrame(startScreenAnimation);
+        }
+        startScreenAnimation();
+
+    </script>
+</body>
+</html>
